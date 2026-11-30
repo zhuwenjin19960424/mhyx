@@ -11,4 +11,6 @@ __pycache__
 *.jpg
 *.png
 *.txt
+*.pyc
+*.pyo
 
