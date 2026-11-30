@@ -5,6 +5,8 @@ resource
 yolo_marked
 yolov7
 .idea
+__pycache__
+.git
 
 *.dll
 *.jpg
