@@ -1,0 +1,12 @@
+model
+.workbuddy
+console_log
+resource
+yolo_marked
+yolov7
+
+*.dll
+*.jpg
+*.png
+*.txt
+
