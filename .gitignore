@@ -4,6 +4,7 @@ console_log
 resource
 yolo_marked
 yolov7
+.idea
 
 *.dll
 *.jpg
