@@ -22,11 +22,23 @@ sub_function/tool.py —— 业务层通用工具：截图 / 鼠标移动 / 战�
   因此闭环内部无需手动加偏移。
 """
 import os
+import random
 import time
 from pathlib import Path
 
 import cv2
 import numpy as np
+
+# ── 拟人化节奏参数（模拟正常人操作鼠标的水平）──
+# 单一固定延时容易形成机械特征，这里统一用区间随机。
+HUMAN_MOVE_INTERVAL = (0.14, 0.34)   # 闭环每一步之间的停顿
+HUMAN_CLICK_BEFORE  = (0.06, 0.16)   # 点击前把光标停稳的时间
+HUMAN_CLICK_AFTER   = (0.05, 0.12)   # 点击后的短暂松手间隙
+
+
+def _human_sleep(rng=HUMAN_CLICK_BEFORE):
+    """按区间随机睡一小会儿，模拟真人操作节奏。"""
+    time.sleep(random.uniform(*rng))
 
 # ── 项目根目录 (sub_function/ 的上一级 = E:\\codex_result) ──
 _ROOT = Path(__file__).resolve().parents[1]
@@ -276,7 +288,8 @@ def mouse_move(x, y, window_id=0, repeat=3, scale=_DEFAULT_SCALE,
         mdx = nx - cur_sys[0]
         mdy = ny - cur_sys[1]
         dev.relative_move(mdx, mdy, scale=scale)
-        time.sleep(interval)
+        # 每步停顿随机化（0.6~1.0 倍），避免固定节奏
+        _human_sleep((interval * 0.6, interval * 1.0))
         final_cursor = dev.get_position()
         # 收敛判据用"游戏内渲染光标"距目标：系统光标与游戏显示有约 40px 偏移，
         # 用系统光标 err 判收敛会恒 ~40px、永远不收敛、点击永远不触发。
@@ -366,11 +379,46 @@ def click_at(x, y, button="left", window_id=0, conf=0.5, y_offset=0):
         ty += y_offset
     sys_cur = dev.get_position()
     dev.relative_move(tx - sys_cur[0], ty - sys_cur[1])
-    time.sleep(0.12)
+    _human_sleep()          # 停稳 60~160ms 再按下
     dev.click(button)
+    _human_sleep(HUMAN_CLICK_AFTER)
     res["clicked"] = True
     res["click_button"] = button
     return res
+
+
+def click_here(x, y, button="left", window_id=0):
+    """在**当前已定位的位置**单击一次，不重新闭环，只做系统光标补偿。
+
+    用途：同一个目标要连点多次时（如 ALT+G 之后「左键执行捕捉 + 右键取消
+    捕捉状态」），每点一次都跑一遍 mouse.pt 闭环会白花 1~2 秒，
+    而捕捉窗口只有几秒，必须省掉这部分。
+
+    前提：调用前已经用 mouse_move / click_at 定位到 (x, y)。
+
+    :param x, y:      目标点（游戏截图坐标系）
+    :param button:    "left" / "right"
+    :param window_id: 窗口 id
+    :return:          True
+    """
+    from drive.win_capture import find_game_windows
+    from drive import get_device
+
+    wins = find_game_windows()
+    if window_id not in wins:
+        raise LookupError(f"窗口 id={window_id} 不存在，当前匹配 {len(wins)} 个窗口")
+    if button not in ("left", "right"):
+        raise ValueError(f"不支持的鼠标键: {button}")
+
+    box = wins[window_id]
+    dev = get_device()
+    tx, ty = int(round(x + box[0])), int(round(y + box[1]))
+    sys_cur = dev.get_position()
+    dev.relative_move(tx - sys_cur[0], ty - sys_cur[1])
+    _human_sleep()
+    dev.click(button)
+    _human_sleep(HUMAN_CLICK_AFTER)
+    return True
 
 
 def hide_obstruction(use_f9=False, window_id=0, wait=0.7):

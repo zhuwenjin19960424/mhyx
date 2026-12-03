@@ -6,6 +6,7 @@ Interception 鼠标/键盘操控模块
 
 import ctypes
 import os
+import random
 from ctypes import c_int, c_void_p, c_ushort, c_uint, c_short, c_long, byref, POINTER, Structure
 import time
 
@@ -211,6 +212,8 @@ class Device:
         """
         鼠标点击一次（左/右/中键）。
 
+        按下时长取 40~90ms 随机值，模拟真人按键节奏（真人点击落在 50~120ms）。
+
         官方 interception 语义: 按键事件写在 stroke.state(0x001 按下/0x002 抬起)，
         stroke.flags 是移动标志(0)。旧实现把 down/up 常量错放进 flags 且抬起时
         state=0，导致按键事件丢失(实测 GetAsyncKeyState 无反应)，已修正。
@@ -222,7 +225,7 @@ class Device:
         }
         down_state, up_state = btns.get(button, btns["left"])
         self._send_mouse(MOUSE_MOVE_RELATIVE, state=down_state)
-        time.sleep(0.03)
+        time.sleep(random.uniform(0.04, 0.09))
         self._send_mouse(MOUSE_MOVE_RELATIVE, state=up_state)
 
     def double_click(self, button="left"):

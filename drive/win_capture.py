@@ -40,6 +40,40 @@ from typing import List, NamedTuple, Optional, Tuple
 
 _user32 = ctypes.WinDLL("user32", use_last_error=True)
 _gdi32 = ctypes.WinDLL("gdi32", use_last_error=True)
+_kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+
+# ── 按标题匹配窗口时，排除这些进程 ──────────────────────────────
+# 踩过的坑：用户打开文件夹「D:\python_code\梦幻西游」、或在 PyCharm 里编辑
+# 带「梦幻西游」路径的文件时，窗口标题同样含关键字，会被误判成游戏窗口。
+# 这些进程绝不可能承载游戏画面，直接排除。
+_NON_GAME_EXES = {
+    "explorer.exe",                 # 文件资源管理器（最常见误匹配）
+    "pycharm64.exe", "pycharm.exe", "idea64.exe", "devenv.exe",
+    "code.exe", "sublime_text.exe", "notepad.exe", "notepad++.exe",
+    "chrome.exe", "msedge.exe", "firefox.exe", "iexplore.exe",
+    "cmd.exe", "powershell.exe", "windowsterminal.exe",
+}
+
+
+def _get_process_exe(hwnd) -> str:
+    """取窗口所属进程的 exe 文件名（小写）；失败返回空串。"""
+    try:
+        pid = wintypes.DWORD()
+        _user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        # PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+        h = _kernel32.OpenProcess(0x1000, False, pid.value)
+        if not h:
+            return ""
+        try:
+            buf = ctypes.create_unicode_buffer(1024)
+            size = wintypes.DWORD(1024)
+            if _kernel32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(size)):
+                return os.path.basename(buf.value).lower()
+            return ""
+        finally:
+            _kernel32.CloseHandle(h)
+    except Exception:
+        return ""
 
 # ── DPI 感知：保证取坐标/截图/键鼠移动全在物理像素下 ──────────────
 try:
@@ -192,11 +226,24 @@ def _enum_windows():
     return hwnds
 
 
-def find_windows(keyword="梦幻西游") -> List[Tuple[int, str]]:
+def find_windows(keyword="梦幻西游", exclude_exes=None) -> List[Tuple[int, str]]:
     """按标题关键字查找所有可见顶层窗口，返回 [(hwnd, title), ...]。
 
-    过滤规则：必须可见、标题非空且包含 keyword、不是纯工具窗(TOOLWINDOW)。
+    过滤规则：必须可见、标题非空且包含 keyword、不是纯工具窗(TOOLWINDOW)，
+    并且**排除资源管理器 / 编辑器 / 浏览器等不可能承载游戏的进程**。
+
+    为什么要按进程排除：标题匹配是模糊的，用户打开「D:/python_code/梦幻西游」
+    文件夹或用 PyCharm 编辑该目录下的文件时，窗口标题同样含关键字，
+    会被误判成游戏窗口（实测踩到，导致截图截到资源管理器、鼠标模型识别不到光标）。
+
+    :param keyword:     标题关键字
+    :param exclude_exes: 额外要排除的进程名（小写 exe），会与内置黑名单合并；
+                         传空集合 set() 可关闭内置黑名单（不推荐）
     """
+    excluded = set(_NON_GAME_EXES)
+    if exclude_exes is not None:
+        excluded |= {e.lower() for e in exclude_exes}
+
     results = []
     for hwnd in _enum_windows():
         if not _user32.IsWindowVisible(hwnd):
@@ -206,6 +253,8 @@ def find_windows(keyword="梦幻西游") -> List[Tuple[int, str]]:
             continue
         exstyle = _user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
         if (exstyle & WS_EX_TOOLWINDOW) and not (exstyle & WS_EX_APPWINDOW):
+            continue
+        if _get_process_exe(hwnd) in excluded:
             continue
         results.append((hwnd, title))
     return results
@@ -404,12 +453,14 @@ def capture_game(keyword="梦幻西游", save_path=None, wait=0.4, index=0):
 _game_windows_cache = {}
 
 
-def find_game_windows(keyword="梦幻西游"):
+def find_game_windows(keyword="梦幻西游", exclude_exes=None):
     """查找所有标题含 keyword 的可见窗口，返回 {id: box}。
 
     业务层（sub_function）统一用此函数拿窗口，不再自行调用 find_window/EnumWindows。
+    会自动排除资源管理器 / 编辑器 / 浏览器等同名误匹配窗口（见 find_windows）。
 
     :param keyword: 窗口标题关键字，默认 "梦幻西游"
+    :param exclude_exes: 额外排除的进程名（小写 exe）
     :return: dict，key 为从 0 递增的整数 id，value 为窗口矩形
              box = (left, top, right, bottom)，均为屏幕物理像素，
              可直接喂给 grab_region(box) 裁剪截图，或 ImageGrab.grab(box)。
@@ -417,7 +468,7 @@ def find_game_windows(keyword="梦幻西游"):
     global _game_windows_cache
     _game_windows_cache = {}
     result = {}
-    for idx, (hwnd, title) in enumerate(find_windows(keyword)):
+    for idx, (hwnd, title) in enumerate(find_windows(keyword, exclude_exes=exclude_exes)):
         rect = get_window_rect(hwnd)
         result[idx] = rect
         _game_windows_cache[idx] = hwnd

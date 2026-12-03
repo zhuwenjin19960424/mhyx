@@ -121,7 +121,12 @@ D:/python/python.exe verify_refactor.py
 | `screenshot(box, save_path=None)` | PrintWindow 截窗口，返回 `PIL.Image`（中文路径安全） |
 | `mouse_move(x, y, window_id=0, click=False, y_offset=0)` | 用 mouse.pt 闭环把**游戏光标**移到 `(x,y)`；返回 `converged/err/final_game_cursor` |
 | `click_at(x, y, button="left", window_id=0)` | 闭环移动 + **系统光标补偿** + 点击，支持左/右键 |
+| `click_here(x, y, button="left", window_id=0)` | 在**已定位的位置**连点（不重新闭环），只做系统光标补偿；用于同一目标连点，省 1~2 秒 |
 | `move_to_ocr_text(target, ...)` | 移动鼠标到指定文字中心（含 `OCR_Y_OFFSET=-10`） |
+
+> **拟人化节奏**：移动每一步停顿 0.14~0.34s、点击前停 0.06~0.16s、按下时长 0.04~0.09s，
+> 全部区间随机（`HUMAN_MOVE_INTERVAL` / `HUMAN_CLICK_BEFORE` / `HUMAN_CLICK_AFTER`），
+> 避免固定节拍形成机械特征。
 
 ### 识别
 
@@ -175,7 +180,7 @@ D:/python/python.exe verify_refactor.py
 3. 匹配场景传送光圈 → 左键进入
 4. `TAB` 开大地图 → 随机点坐标 → 关地图
 5. 轮询 XY 是否变化 / 是否进入战斗（≤12 轮 × 1s）
-6. 战斗中 OCR 怪物名 → 命中 hash 则 `ALT+G` + 右键捕捉 → 复查名字消失 → `hash-1 / backpack+1`
+6. 战斗中 OCR 怪物名 → 命中 hash 则 `ALT+G` 进入捕捉 → **左键执行捕捉** → **右键取消捕捉动作**（兜底防卡）→ 复查名字消失 → `hash-1 / backpack+1`
 7. 无可捕捉目标 → 循环点【逃跑】直到退出战斗（OCR + 操作栏几何兜底）
 8. `backpack>=8` → 红色合成旗回城 → 点离「当」最近的坐标
 9. 匹配商会总管 → 点击 → 处理弹窗

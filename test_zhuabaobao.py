@@ -333,16 +333,21 @@ class ZBBTest:
             key, raw, (cx, cy) = targets[0]
             tx, ty = cx, cy - 10
             self.log(f"  捕捉「{key}」({raw}) -> 目标点({tx},{ty})")
-            # 按用户流程：移动到怪物 -> ALT+G -> 右键点击
-            # （不要先左键，左键会让角色跑过去，可能错过捕捉时机）
+            # 动作顺序（用户确认的真实机制）：
+            #   移动到怪物 -> ALT+G 进入捕捉 -> **左键 = 执行捕捉** -> **右键 = 取消捕捉动作**
+            # 右键这一步是为了"兜底"：万一左键没生效/目标不可抓，右键把捕捉状态取消掉，
+            # 避免角色一直卡在捕捉模式里点不动，导致后续回合全部失效。
             from sub_function import tool
             if not self.dry_run:
                 tool.mouse_move(tx, ty, window_id=self.wid)
-            time.sleep(0.25)
+            time.sleep(random.uniform(0.18, 0.32))
             self.key("ALT", "G")
-            time.sleep(0.4)
-            self.move_click(tx, ty, button="right")
-            time.sleep(1.0)
+            time.sleep(random.uniform(0.28, 0.45))
+            if not self.dry_run:
+                tool.click_here(tx, ty, button="left", window_id=self.wid)   # 执行捕捉
+                time.sleep(random.uniform(0.20, 0.35))
+                tool.click_here(tx, ty, button="right", window_id=self.wid)  # 取消捕捉动作，防卡住
+            time.sleep(random.uniform(0.6, 1.0))
 
             # 等操作栏再次出现（下一回合），再复查名字是否消失
             # 战斗总时长只有 30 秒，这里最多等 3 秒
@@ -380,12 +385,12 @@ class ZBBTest:
     def _flee_button(self, img):
         """返回逃跑按钮坐标：优先 OCR，读不到就用操作栏底部几何位置兜底。
 
-        实测 OCR 对【逃跑】时好时坏（同一场战斗有时读得到、有时读不到），
-        但操作栏 57×307 的底部固定就是逃跑，几何兜底更稳。
+        匹配用「跑」单字（而不是「逃跑」）：OCR 偶尔会把"逃"读错，但只要"跑"
+        还在就能命中，比匹配完整词更抗误读 —— 这条沿用旧脚本 CatchBaby 的做法。
         """
         sub = img.crop((500, 300, 600, 500))
         for text, (cx, cy), _s in self.ocr(sub):
-            if "逃跑" in text or "逃" in text:
+            if "跑" in text or "逃" in text:
                 return (500 + cx, 300 + cy), f"OCR【{text}】"
         bar = self.has_action_bar(img)
         if bar:
